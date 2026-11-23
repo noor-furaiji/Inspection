@@ -118,6 +118,9 @@ td{padding:6px 0}
 .pdf .pbody h2{margin:20px 0 6px}.pdf .ptitle h1{font-size:28px}
 .pdf .pbody{padding-top:24px}.pdf .key{padding-top:14px}.pdf .rmk{line-height:1.45;font-size:14.5px}
 .pdf.tight .kvg>div{min-height:32px;padding:3px 0}.pdf.tight .pbody h2{margin:14px 0 4px}.pdf.tight .key{padding-top:10px}.pdf.tight .ptitle p{margin-top:2px}
+.bleg{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 16px;font-size:13px;color:var(--ink);margin:4px 0 2px}.bleg i{display:inline-block;width:14px;height:14px;border:1px solid #8a98ab;border-radius:3px;vertical-align:-2px;margin-right:5px}
+.bdg{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#e8770e;color:#fff;font-size:12px;font-weight:900;margin-right:5px;vertical-align:-1px}.bdg.r{background:#c62828}
+.bnote{text-align:center;font-size:13px;color:var(--mute);margin:2px 0 8px}.views.v3{grid-template-columns:repeat(3,minmax(0,1fr));max-width:680px}.ptab .bn,.pdf .ptab .bn{width:40px!important}.pdf .views.v3{max-width:600px;margin-top:4px}
 .pnote{margin-top:18px;font-size:12.5px;color:var(--mute)}
 .pdf .leg{font-size:13px;margin-bottom:10px}.pdf .views{max-width:640px;gap:16px;margin:10px auto}.pdf .ptab{max-width:none;margin-top:12px}
 .pdf .ptab th,.pdf .ptab td{font-size:14px;padding:8px 6px!important;border-bottom:1px solid #e3e8ef}
@@ -218,15 +221,15 @@ const SIDE = [
  ['s','사이드실','side sill','M12,122 H28 V300 H12 Z',20,211]];
 const PN = [];
 const add = (id, ko, en, v, d, x, y, th, fr, rot) => PN.push({id, ko, en, v, d, x, y, th, fr, rot});
-SIDE.forEach(s => add('l'+s[0], '좌 '+s[1], 'L '+s[2], 'L', s[3], s[4], s[5], 1, 0, s[0]==='s'));
+SIDE.forEach(s => add('l'+s[0], '좌 '+s[1], 'Left '+s[2], 'L', s[3], s[4], s[5], 1, 0, s[0]==='s'));
 [['fb','앞범퍼','Front bumper','M34,44 Q34,20 60,20 H110 Q136,20 136,44 Z',85,34,0],
  ['hood','후드','Hood','M42,48 H128 L132,128 H38 Z',85,88,1],
  ['roof','루프','Roof','M50,166 H120 V264 H50 Z',85,215,1],
  ['trunk','트렁크','Trunk lid','M38,298 H132 L128,350 H42 Z',85,324,1],
  ['rb','뒤범퍼','Rear bumper','M34,354 H136 Q136,380 110,380 H60 Q34,380 34,354 Z',85,369,0]].forEach(t => add(t[0], t[1], t[2], 'T', t[3], t[4], t[5], t[6], 0));
-SIDE.forEach(s => add('r'+s[0], '우 '+s[1], 'R '+s[2], 'R', mir(s[3]), W - s[4], s[5], 1, 0, s[0]==='s'));
+SIDE.forEach(s => add('r'+s[0], '우 '+s[1], 'Right '+s[2], 'R', mir(s[3]), W - s[4], s[5], 1, 0, s[0]==='s'));
 const fc = (id, ko, en, d, x, y) => add(id, ko, en, 'F', d, x, y, 0, 1);
-const fp2 = (id, ko, en, d, x, y) => { fc(id+'L', '좌 '+ko, 'L '+en, d, x, y); fc(id+'R', '우 '+ko, 'R '+en, mir(d), W - x, y); };
+const fp2 = (id, ko, en, d, x, y) => { fc(id+'L', '좌 '+ko, 'Left '+en, d, x, y); fc(id+'R', '우 '+ko, 'Right '+en, mir(d), W - x, y); };
 fc('fp','프론트패널','Front panel','M36,24 H134 V40 H36 Z',85,32);
 fc('cm','크로스멤버','Cross member','M36,45 H134 V57 H36 Z',85,51);
 fp2('ip','인사이드패널','inside panel','M18,62 H44 V116 H18 Z',31,89);
@@ -284,10 +287,13 @@ function deco(v) {
   <path d="${f(g)}" fill="#eef2f7" ${st}/><path d="${f(gl)}" fill="#cbd8e8" ${st}/>`;
 }
 function pfill(p) {
- const h = (S.p[p.id] || {}).h || [], n = (S.p[p.id] || {}).n || [];
+ const d = S.p[p.id] || {}, h = d.h || [], n = d.n || [];
  if (p.fr) return h.length ? '#f7c9c9' : n.length ? '#fcefcc' : '#fff';
- return h.includes('X') ? FILL.X : h.includes('W') ? FILL.W : h.includes('P') ? FILL.P : h.includes('M') ? FILL.M : '#fff';
+ const c = MODE === 'view' ? cls(d.t) : '';
+ return h.includes('X') ? FILL.X : h.includes('W') || c === 'W' ? FILL.W : h.includes('P') || c === 'P' ? FILL.P : h.includes('M') ? FILL.M : '#fff';
 }
+/* buyer view: every panel with a finding gets a numbered badge that matches the list under the drawing */
+const finds = () => PN.filter(p => { const d = S.p[p.id] || {}; return has(d.h) || has(d.n) || ['P','W'].includes(cls(d.t)); });
 function lbl(p) {
  const d = S.p[p.id] || {}, codes = [...(d.h||[]), ...(d.n||[])].join('·');
  let s = '';
@@ -297,11 +303,16 @@ function lbl(p) {
    (d.t ? `<text x="${p.x}" y="${p.y+5}" text-anchor="middle" font-size="15" font-weight="900" fill="${col}">${esc(d.t)}</text>` : '');
   s += p.rot ? `<g transform="rotate(-90 ${p.x} ${p.y})">${box}</g>` : box;
  }
- if (codes) s += `<text x="${p.x}" y="${p.th ? p.y + (p.rot ? 32 : 25) : p.y + 5}" text-anchor="middle" font-size="12.5" font-weight="900" fill="#a51f1f">${esc(codes)}</text>`;
+ if (MODE === 'view') {
+  const i = finds().indexOf(p);
+  if (i >= 0) { const bad = (d.h||[]).some(k => k === 'X' || k === 'W') || p.fr, by = p.th ? p.y + (p.rot ? 34 : 27) : p.y;
+   s += `<circle cx="${p.x}" cy="${by}" r="10" fill="${bad ? '#c62828' : '#e8770e'}" stroke="#fff" stroke-width="2"/><text x="${p.x}" y="${by + 4.5}" text-anchor="middle" font-size="12.5" font-weight="900" fill="#fff">${i + 1}</text>`; }
+ } else if (codes) s += `<text x="${p.x}" y="${p.th ? p.y + (p.rot ? 32 : 25) : p.y + 5}" text-anchor="middle" font-size="12.5" font-weight="900" fill="#a51f1f">${esc(codes)}</text>`;
  return s;
 }
 function views() {
- return VIEWS.map(([v, ko, en]) => { const ps = PN.filter(p => p.v === v);
+ const hideF = MODE === 'view' && !counts().frame.length;
+ return VIEWS.filter(([v]) => !(hideF && v === 'F')).map(([v, ko, en]) => { const ps = PN.filter(p => p.v === v);
   return `<figure class="vw"><svg viewBox="0 -20 170 412" role="img" aria-label="${T(ko,en)}"><text x="85" y="-6" text-anchor="middle" font-size="12" fill="#5d6b7e">▲ ${T('앞','FRONT')}</text>${deco(v)}
   ${ps.map(p => `<path d="${p.d}" class="pn${SEL===p.id?' on':''}" fill="${pfill(p)}"${MODE==='edit'?` data-sel="${p.id}"`:''}><title>${esc(pn(p))}</title></path>`).join('')}
   <g pointer-events="none">${ps.map(lbl).join('')}</g></svg><figcaption>${T(ko,en)}</figcaption></figure>`; }).join('');
@@ -326,12 +337,16 @@ function carSec() {
   <div class="sw"><span><i style="background:${FILL.X}"></i>X ${tl(HC.X)}</span><span><i style="background:${FILL.W}"></i>W ${tl(HC.W)}</span><span><i style="background:${FILL.P}"></i>P ${tl(HC.P)}</span><span><i style="background:${FILL.M}"></i>M ${tl(HC.M)}</span></div>
   <div class="views" id="views">${views()}</div>`;
  if (MODE === 'edit') return h + editor();
+ h = `<h2>${T('외판 · 주요골격','Body condition')}</h2>
+  <div class="bleg"><span><i style="background:#fff"></i>${T('순정 도장','Original factory paint')}</span><span><i style="background:${FILL.P}"></i>${T('도장','Repainted')}</span><span><i style="background:${FILL.W}"></i>${T('판금/용접','Sheet metal / welded')}</span><span><i style="background:${FILL.X}"></i>${T('교환','Replaced')}</span><span><i style="background:${FILL.M}"></i>${T('탈부착','Removed & refitted')}</span><span><b class="bdg">1</b>${T('점검 결과 — 아래 표 참고','Finding — see list below')}</span></div>
+  <p class="bnote">${T('부위의 숫자 = 도막 두께(μm). 순정 도장: ' + STD[S.std||1][0] + '–' + STD[S.std||1][1] + ' μm','Number on each panel = paint thickness (μm). Original factory paint is ' + STD[S.std||1][0] + '–' + STD[S.std||1][1] + ' μm.')}</p>
+  <div class="views${counts().frame.length ? '' : ' v3'}" id="views">${views()}</div>`;
  const c = counts();
  h += c.frame.length ? `<p class="frbad">⚠ ${T('주요골격 손상 — 사고차','Main frame damage — accident vehicle')}: ${c.frame.map(p=>esc(pn(p))).join(', ')}</p>` : `<p class="okline">✓ ${T('주요골격 이상 없음','Main frame: no damage')}</p>`;
- const rows = PN.filter(p => { const d = S.p[p.id] || {}; return has(d.h) || has(d.n) || ['P','W'].includes(cls(d.t)); });
+ const rows = finds();
  if (!rows.length) return h + `<p class="okline">✓ ${T('모든 외판 이상 없음','No findings on any body panel')}</p>`;
- return h + `<table class="ptab"><thead><tr><th>${T('부위','Panel')}</th><th class="r">μm</th><th>${T('수리이력','History')}</th><th>${T('수리필요','Needs repair')}</th></tr></thead><tbody>${rows.map(p => { const d = P(p.id);
-   return `<tr><td>${esc(pn(p))}</td><td class="r">${d.t?esc(d.t):'—'} ${['P','W'].includes(cls(d.t))?clsTag(d.t):''}</td><td>${d.h.map(k=>`<span class="tag ${k==='X'||p.fr?'r':k==='W'?'o':'y'}">${k} ${tl(HC[k])}</span>`).join(' ')}</td><td>${d.n.map(k=>`<span class="tag y">${k} ${tl(NC[k])}</span>`).join(' ')}</td></tr>`; }).join('')}</tbody></table>
+ return h + `<table class="ptab"><thead><tr><th class="bn">#</th><th>${T('부위','Panel')}</th><th class="r">${T('도막 μm','Paint μm')}</th>${rows.some(p => P(p.id).h.length) ? `<th>${T('수리이력','Repair history')}</th>` : ''}<th>${T('상태','Condition')}</th></tr></thead><tbody>${rows.map(p => { const d = P(p.id), hc = rows.some(q => P(q.id).h.length);
+   return `<tr><td class="bn"><b class="bdg${d.h.some(k=>k==='X'||k==='W')||p.fr?' r':''}">${rows.indexOf(p)+1}</b></td><td><b>${esc(pn(p))}</b></td><td class="r">${d.t?`<b>${esc(d.t)}</b>`:'—'} ${['P','W'].includes(cls(d.t))?clsTag(d.t):''}</td>${hc ? `<td>${d.h.map(k=>`<span class="tag ${k==='X'||p.fr?'r':k==='W'?'o':'y'}">${tl(HC[k])}</span>`).join(' ')}</td>` : ''}<td>${d.n.map(k=>`<span class="tag y">${tl(NC[k])}</span>`).join(' ') || (['P','W'].includes(cls(d.t)) ? '' : '—')}</td></tr>`; }).join('')}</tbody></table>
    <p class="mute">${T('표에 없는 부위: 이상 없음','Parts not listed: no findings')}</p>`;
 }
 function checklist(list, ko, en, sub) {
@@ -347,7 +362,7 @@ function outer() {
  return `<span>${T('수리필요 총','Needs repair:')} <b>${c.need.length}</b>${T('판',' panel(s)')}</span>${codes.map(k=>`<span class="tag y">${k} ${tl(NC[k])}</span>`).join('')}<span class="u">· ${tl(HC.X)} <b>${c.ex}</b> · ${tl(HC.W)} <b>${c.wl}</b> ${MODE==='edit'?T('(도면에서 자동 계산)','(auto from diagram)'):''}</span>`;
 }
 /* ===== version: change on every release; old copies reload themselves ===== */
-const APP_VERSION = '2026.11.23-1';
+const APP_VERSION = '2026.11.23-2';
 (async () => { try { const r = await fetch(location.pathname + '?v=' + Date.now(), {cache:'no-store'}); const t = await r.text(); const m = t.match(/APP_VERSION = '([^']+)'/);
  if (m && m[1] !== APP_VERSION && sessionStorage.getItem('am_rl') !== m[1]) { sessionStorage.setItem('am_rl', m[1]); location.reload(); } } catch (e) {} })();
 /* ===== Supabase (database + logins) ===== */
