@@ -60,6 +60,7 @@ td{padding:6px 0}
 .sum td input:not(.n){flex:1 1 220px}
 .sum{border:1px solid var(--line)}
 .leg{font-size:12.5px;color:var(--mute);display:grid;gap:3px;margin-bottom:8px}.leg b{color:var(--ink)}
+.dot{display:inline-grid;place-items:center;width:19px;height:19px;border-radius:50%;color:#fff;font-size:11.5px;font-weight:800;margin:0 3px 0 8px;vertical-align:-3px;line-height:1}.ct{display:inline-flex;align-items:center;gap:2px;font-weight:600;margin-right:8px;white-space:nowrap}.ct .dot{margin-left:0}
 .cd{display:inline-block;font-weight:900;color:var(--navy);margin-left:4px}
 .views{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;max-width:860px;margin:0 auto}
 .vw{margin:0;text-align:center}.vw svg{width:100%;display:block}.vw figcaption{font-size:13px;font-weight:700;color:var(--navy)}
@@ -117,6 +118,7 @@ td{padding:6px 0}
 .kvg>div>span{flex:0 0 46%;color:var(--mute);font-size:13.5px;line-height:1.3}.kvg>div>div{flex:1;font-size:14.5px;line-height:1.35}.kvg>div>div .txt{margin-left:4px}.kvg>.w{grid-column:1/-1}.kvg>.w>span{flex-basis:calc(23% - 8px)}
 .pdf .pbody h2{margin:20px 0 6px}.pdf .ptitle h1{font-size:28px}
 .pdf .pbody{padding-top:24px}.pdf .key{padding-top:14px}.pdf .rmk{line-height:1.45;font-size:14.5px}
+.pdf.tight .ptab th,.pdf.tight .ptab td{padding:3px 6px!important}.pdf.tight .views{max-width:540px;margin:4px auto}.pdf.tight .leg{margin-bottom:4px}
 .pdf.tight .kvg>div{min-height:32px;padding:3px 0}.pdf.tight .pbody h2{margin:14px 0 4px}.pdf.tight .key{padding-top:10px}.pdf.tight .ptitle p{margin-top:2px}
 .pnote{margin-top:18px;font-size:12.5px;color:var(--mute)}
 .pdf .leg{font-size:13px;margin-bottom:10px}.pdf .views{max-width:640px;gap:16px;margin:10px auto}.pdf .ptab{max-width:none;margin-top:12px}
@@ -199,8 +201,10 @@ const SUM = [
 const TIRES = [['tfl','앞 좌','Front L'],['tfr','앞 우','Front R'],['trl','뒤 좌','Rear L'],['trr','뒤 우','Rear R']];
 const HC = {X:['교환','Exchanged'],W:['판금/용접','Sheet metal / weld'],M:['탈부착','Removed & refitted'],P:['도장','Repainted']};
 const NC = {A:['긁힘/문콕/붓터치','Scratch / door ding / touch-up'],U:['요철','Dent'],C:['부식','Corrosion'],S:['녹','Rust'],T:['깨짐','Crack']};
-const FILL = {X:'#fbd3d3',W:'#fee2c2',P:'#d4f0dc',M:'#d6e4fb'};
-const INK = {X:'#e01e1e',W:'#ef7300',M:'#1e63d6',P:'#17923a',A:'#7a3fe0',U:'#7a3fe0',C:'#7a3fe0',S:'#7a3fe0',T:'#7a3fe0'}; /* letter colour per code — same in the legend and on the car */
+/* Encar-style colours (X W C A U T taken from Encar's 성능점검 view; P M S added in the same style) */
+const INK = {X:'#ff2626',W:'#649ede',C:'#e7912a',A:'#7288a0',U:'#737761',T:'#a58174',P:'#3fae5a',M:'#9a6bd6',S:'#c2562b'};
+const FILL = {X:'#ffd9d9',W:'#dce9f8',P:'#d8f0de',M:'#ebe1f8'};
+const dot = k => `<span class="dot" style="background:${INK[k]}">${k}</span>`; /* letter colour per code — same in the legend and on the car */
 const STD = {1:[85,135,160,260,261],2:[165,235,260,360,361]};
 const W = 170;
 const mir = d => d.replace(/([MLHVQAZ])([^MLHVQAZ]*)/g, (m, c, a) => {
@@ -298,7 +302,8 @@ function lbl(p) {
    (d.t ? `<text x="${p.x}" y="${p.y+5}" text-anchor="middle" font-size="15" font-weight="900" fill="${col}">${esc(d.t)}</text>` : '');
   s += p.rot ? `<g transform="rotate(-90 ${p.x} ${p.y})">${box}</g>` : box;
  }
- if (codes) s += `<text x="${p.x}" y="${p.th ? p.y + (p.rot ? 35 : 28) : p.y + 6}" text-anchor="middle" font-size="16" font-weight="900">${[...(d.h||[]), ...(d.n||[])].map((k, i) => `${i ? '<tspan fill="#6f7f95">·</tspan>' : ''}<tspan fill="${INK[k] || '#a51f1f'}">${k}</tspan>`).join('')}</text>`;
+ if (codes) s += `<text x="${p.x}" y="${p.th ? p.y + (p.rot ? 35 : 28) : p.y + 6}" text-anchor="middle" font-size="16" font-weight="900"></text>` + (() => { const ks = [...(d.h||[]), ...(d.n||[])], cy = p.th ? p.y + (p.rot ? 35 : 28) - 5 : p.y + 1;
+  return ks.map((k, i) => { const cx = p.x + (i - (ks.length - 1) / 2) * 22; return `<circle cx="${cx}" cy="${cy}" r="9.5" fill="${INK[k] || '#a51f1f'}" stroke="#fff" stroke-width="1.5"/><text x="${cx}" y="${cy + 4.5}" text-anchor="middle" font-size="12.5" font-weight="800" fill="#fff">${k}</text>`; }).join(''); })();
  return s;
 }
 function views() {
@@ -321,8 +326,8 @@ function editor() {
 function carSec() {
  const stdTxt = n => { const a = STD[n]; return `${T('기준','Std ')}${n}: ${T('기본','Factory')} ${a[0]}–${a[1]} · P ${a[2]}–${a[3]} · W ${a[4]}+`; };
  let h = `<h2>${T('외판 · 주요골격','Body panels · main frame')} <small>${T('도막수치 μm','paint thickness μm')}</small></h2><div class="leg">
-  <div><b>① ${T('수리이력','Repair history')}</b> ${Object.entries(HC).map(([k,v])=>`<span class="cd" style="color:${INK[k]}">${k}</span> ${tl(v)}`).join(' ')}</div>
-  <div><b>② ${T('수리필요','Needs repair')}</b> ${Object.entries(NC).map(([k,v])=>`<span class="cd" style="color:${INK[k]}">${k}</span> ${tl(v)}`).join(' ')}</div>
+  <div><b>① ${T('수리이력','Repair history')}</b> ${Object.entries(HC).map(([k,v])=>`${dot(k)} ${tl(v)}`).join(' ')}</div>
+  <div><b>② ${T('수리필요','Needs repair')}</b> ${Object.entries(NC).map(([k,v])=>`${dot(k)} ${tl(v)}`).join(' ')}</div>
   <div><b>③ ${T('도막수치','Thickness')}</b> ${MODE==='edit' ? [1,2].map(n=>`<button type="button" class="chip sm" data-std="${n}" aria-pressed="${S.std===n}">${stdTxt(n)}</button>`).join(' ') : stdTxt(S.std||1)}</div></div>
   <div class="sw"><span><i style="background:${FILL.X}"></i>X ${tl(HC.X)}</span><span><i style="background:${FILL.W}"></i>W ${tl(HC.W)}</span><span><i style="background:${FILL.P}"></i>P ${tl(HC.P)}</span><span><i style="background:${FILL.M}"></i>M ${tl(HC.M)}</span></div>
   <div class="views" id="views">${views()}</div>`;
@@ -332,7 +337,7 @@ function carSec() {
  const rows = PN.filter(p => { const d = S.p[p.id] || {}; return has(d.h) || has(d.n) || ['P','W'].includes(cls(d.t)); });
  if (!rows.length) return h + `<p class="okline">✓ ${T('모든 외판 이상 없음','No findings on any body panel')}</p>`;
  return h + `<table class="ptab"><thead><tr><th>${T('부위','Panel')}</th><th class="r">μm</th><th>${T('수리이력','History')}</th><th>${T('수리필요','Needs repair')}</th></tr></thead><tbody>${rows.map(p => { const d = P(p.id);
-   return `<tr><td>${esc(pn(p))}</td><td class="r">${d.t?esc(d.t):'—'} ${['P','W'].includes(cls(d.t))?clsTag(d.t):''}</td><td>${d.h.map(k=>`<span class="tag" style="background:${FILL[k]};color:${INK[k]}">${k} ${tl(HC[k])}</span>`).join(' ')}</td><td>${d.n.map(k=>`<span class="tag" style="background:#ece3fc;color:${INK[k]}">${k} ${tl(NC[k])}</span>`).join(' ')}</td></tr>`; }).join('')}</tbody></table>
+   return `<tr><td>${esc(pn(p))}</td><td class="r">${d.t?esc(d.t):'—'} ${['P','W'].includes(cls(d.t))?clsTag(d.t):''}</td><td>${d.h.map(k=>`<span class="ct">${dot(k)}${tl(HC[k])}</span>`).join(' ')}</td><td>${d.n.map(k=>`<span class="ct">${dot(k)}${tl(NC[k])}</span>`).join(' ')}</td></tr>`; }).join('')}</tbody></table>
    <p class="mute">${T('표에 없는 부위: 이상 없음','Parts not listed: no findings')}</p>`;
 }
 function checklist(list, ko, en, sub) {
@@ -348,7 +353,7 @@ function outer() {
  return `<span>${T('수리필요 총','Needs repair:')} <b>${c.need.length}</b>${T('판',' panel(s)')}</span>${codes.map(k=>`<span class="tag y">${k} ${tl(NC[k])}</span>`).join('')}<span class="u">· ${tl(HC.X)} <b>${c.ex}</b> · ${tl(HC.W)} <b>${c.wl}</b> ${MODE==='edit'?T('(도면에서 자동 계산)','(auto from diagram)'):''}</span>`;
 }
 /* ===== version: change on every release; old copies reload themselves ===== */
-const APP_VERSION = '2026.11.23-3';
+const APP_VERSION = '2026.11.23-4';
 (async () => { try { const r = await fetch(location.pathname + '?v=' + Date.now(), {cache:'no-store'}); const t = await r.text(); const m = t.match(/APP_VERSION = '([^']+)'/);
  if (m && m[1] !== APP_VERSION && sessionStorage.getItem('am_rl') !== m[1]) { sessionStorage.setItem('am_rl', m[1]); location.reload(); } } catch (e) {} })();
 /* ===== Supabase (database + logins) ===== */
