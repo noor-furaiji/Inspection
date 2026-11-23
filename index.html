@@ -60,7 +60,8 @@ td{padding:6px 0}
 .sum td input:not(.n){flex:1 1 220px}
 .sum{border:1px solid var(--line)}
 .leg{font-size:12.5px;color:var(--mute);display:grid;gap:3px;margin-bottom:8px}.leg b{color:var(--ink)}
-.dot{display:inline-grid;place-items:center;width:19px;height:19px;border-radius:50%;color:#fff;font-size:11.5px;font-weight:800;margin:0 3px 0 8px;vertical-align:-3px;line-height:1}.ct{display:inline-flex;align-items:center;gap:2px;font-weight:600;margin-right:8px;white-space:nowrap}.ct .dot{margin-left:0}
+.dot{display:inline-grid;place-items:center;flex:none;width:19px;height:19px;border-radius:50%;color:#fff;font-size:11.5px;font-weight:800;line-height:1;vertical-align:middle}.ct{display:inline-flex;align-items:center;gap:5px;line-height:1.2;white-space:nowrap}td .ct{font-weight:600;margin-right:8px}
+.lrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}.lrow>b{margin-right:-2px}
 .cd{display:inline-block;font-weight:900;color:var(--navy);margin-left:4px}
 .views{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;max-width:860px;margin:0 auto}
 .vw{margin:0;text-align:center}.vw svg{width:100%;display:block}.vw figcaption{font-size:13px;font-weight:700;color:var(--navy)}
@@ -326,8 +327,8 @@ function editor() {
 function carSec() {
  const stdTxt = n => { const a = STD[n]; return `${T('기준','Std ')}${n}: ${T('기본','Factory')} ${a[0]}–${a[1]} · P ${a[2]}–${a[3]} · W ${a[4]}+`; };
  let h = `<h2>${T('외판 · 주요골격','Body panels · main frame')} <small>${T('도막수치 μm','paint thickness μm')}</small></h2><div class="leg">
-  <div><b>① ${T('수리이력','Repair history')}</b> ${Object.entries(HC).map(([k,v])=>`${dot(k)} ${tl(v)}`).join(' ')}</div>
-  <div><b>② ${T('수리필요','Needs repair')}</b> ${Object.entries(NC).map(([k,v])=>`${dot(k)} ${tl(v)}`).join(' ')}</div>
+  <div class="lrow"><b>① ${T('수리이력','Repair history')}</b>${Object.entries(HC).map(([k,v])=>`<span class="ct">${dot(k)}${tl(v)}</span>`).join('')}</div>
+  <div class="lrow"><b>② ${T('수리필요','Needs repair')}</b>${Object.entries(NC).map(([k,v])=>`<span class="ct">${dot(k)}${tl(v)}</span>`).join('')}</div>
   <div><b>③ ${T('도막수치','Thickness')}</b> ${MODE==='edit' ? [1,2].map(n=>`<button type="button" class="chip sm" data-std="${n}" aria-pressed="${S.std===n}">${stdTxt(n)}</button>`).join(' ') : stdTxt(S.std||1)}</div></div>
   <div class="sw"><span><i style="background:${FILL.X}"></i>X ${tl(HC.X)}</span><span><i style="background:${FILL.W}"></i>W ${tl(HC.W)}</span><span><i style="background:${FILL.P}"></i>P ${tl(HC.P)}</span><span><i style="background:${FILL.M}"></i>M ${tl(HC.M)}</span></div>
   <div class="views" id="views">${views()}</div>`;
@@ -353,7 +354,7 @@ function outer() {
  return `<span>${T('수리필요 총','Needs repair:')} <b>${c.need.length}</b>${T('판',' panel(s)')}</span>${codes.map(k=>`<span class="tag y">${k} ${tl(NC[k])}</span>`).join('')}<span class="u">· ${tl(HC.X)} <b>${c.ex}</b> · ${tl(HC.W)} <b>${c.wl}</b> ${MODE==='edit'?T('(도면에서 자동 계산)','(auto from diagram)'):''}</span>`;
 }
 /* ===== version: change on every release; old copies reload themselves ===== */
-const APP_VERSION = '2026.11.23-4';
+const APP_VERSION = '2026.11.23-5';
 (async () => { try { const r = await fetch(location.pathname + '?v=' + Date.now(), {cache:'no-store'}); const t = await r.text(); const m = t.match(/APP_VERSION = '([^']+)'/);
  if (m && m[1] !== APP_VERSION && sessionStorage.getItem('am_rl') !== m[1]) { sessionStorage.setItem('am_rl', m[1]); location.reload(); } } catch (e) {} })();
 /* ===== Supabase (database + logins) ===== */
