@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
 
   const content = [
     ...images.map((im) => ({ type: "image", source: { type: "base64", media_type: im.media_type || "image/jpeg", data: im.data } })),
-    { type: "text", text: "Read this inspection sheet and call fill_inspection with everything on it." },
+    { type: "text", text: "Read this inspection sheet. You MUST answer by calling the fill_inspection tool once with everything on it — no other text." },
   ];
 
   const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -92,15 +92,20 @@ Deno.serve(async (req) => {
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
       model: MODEL, max_tokens: 6000, system,
-      tools: [TOOL], tool_choice: { type: "tool", name: "fill_inspection" },
+      tools: [TOOL],
       messages: [{ role: "user", content }],
     }),
   });
   const out = await r.json();
-  if (!r.ok) return json({ error: "AI error: " + (out?.error?.message || r.status) }, 502);
+  if (!r.ok) return json({ error: out?.error?.message || String(r.status) }, 502);
   const use = (out.content || []).find((c: { type: string }) => c.type === "tool_use");
-  if (!use) return json({ error: "AI returned no result" }, 502);
-  const result = use.input;
+  let result = use?.input;
+  if (!result) { // fallback: JSON written as text
+    const txt = (out.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
+    try { result = JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}") + 1)); } catch { /* ignore */ }
+  }
+  if (!result || typeof result !== "object") return json({ error: "AI returned no result — try a clearer photo" }, 502);
+  result.f = result.f || {}; result.p = result.p || {};
 
   const { data: run, error } = await sb.from("ai_runs").insert({ ai: result, unsure: result.unsure || [] }).select("id").single();
   return json({ run_id: error ? null : run.id, result, usage: out.usage });
