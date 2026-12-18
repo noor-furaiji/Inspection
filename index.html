@@ -137,6 +137,14 @@ td{padding:6px 0}
  .sec{padding:6px 10px}.views{max-width:600px}th,td{padding-top:1px!important;padding-bottom:1px!important;font-size:10.5px!important}th{width:58%}.tag{font-size:10px;padding:0 7px}.cell>b,.cell>div{padding:3px 6px}h2{margin-bottom:4px;font-size:13px}.leg{font-size:10px;margin-bottom:3px}.key b{font-size:13px}.key{padding:8px 10px}tr{display:table-row!important}
  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 @media(prefers-reduced-motion:reduce){.pn{transition:none}}
+/* AI photo fill */
+.aibox{background:#f2f7ff}.aihead{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between}.aihead b{font-size:16px;color:var(--navy)}
+.aibox p{margin:8px 0}.aibox textarea{min-height:58px}.aibox .btn[aria-disabled=true]{opacity:.6;pointer-events:none}
+.aiu{background:#fff1b8!important;box-shadow:0 0 0 2px #f0a020;border-radius:6px}input.aif{background:#edf4ff}
+path.pn.aiu{stroke:#f0a020!important;stroke-width:4!important;fill:#fff1b8!important}
+.swy{background:#fff1b8;box-shadow:0 0 0 2px #f0a020;padding:0 6px;border-radius:4px;font-weight:700}.swb{background:#edf4ff;border:1px solid #b9c5d4;padding:0 6px;border-radius:4px}
+.chn{font-size:11.5px;font-weight:700;border-radius:4px;padding:1px 6px;background:var(--soft);color:var(--navy)}
+.aifix td{font-size:14px}.aifix .old{color:#a51f1f;text-decoration:line-through}.aifix .new{color:var(--ok);font-weight:700}
 </style></head><body>
 <main id="app" class="sheet"><div class="sec">불러오는 중… / Loading…</div></main>
 <nav id="bar" class="bar"></nav>
@@ -354,7 +362,7 @@ function outer() {
  return `<span>${T('수리필요 총','Needs repair:')} <b>${c.need.length}</b>${T('판',' panel(s)')}</span>${codes.map(k=>`<span class="tag y">${k} ${tl(NC[k])}</span>`).join('')}<span class="u">· ${tl(HC.X)} <b>${c.ex}</b> · ${tl(HC.W)} <b>${c.wl}</b> ${MODE==='edit'?T('(도면에서 자동 계산)','(auto from diagram)'):''}</span>`;
 }
 /* ===== version: change on every release; old copies reload themselves ===== */
-const APP_VERSION = '2026.11.23-5';
+const APP_VERSION = '2026.12.18-1';
 (async () => { try { const r = await fetch(location.pathname + '?v=' + Date.now(), {cache:'no-store'}); const t = await r.text(); const m = t.match(/APP_VERSION = '([^']+)'/);
  if (m && m[1] !== APP_VERSION && sessionStorage.getItem('am_rl') !== m[1]) { sessionStorage.setItem('am_rl', m[1]); location.reload(); } } catch (e) {} })();
 /* ===== Supabase (database + logins) ===== */
@@ -366,6 +374,7 @@ const sb = window.supabase ? window.supabase.createClient(SB_URL, SB_KEY) : null
 let PDFB = null, PDFMODE = false, BN = '', DELCF = null;
 const MG = () => { try { return localStorage.getItem('am_mgr') || ''; } catch (e) { return ''; } };
 let PAGE = 'loading', ROLE = null, RID = null, META = null, SENDS = [], LIST = [], TOTAL = 0, Q = '', CONFIRM = false, BUSY = false, ERR = '', AFTER = '';
+let AIBUSY = false, AIERR = '', AIRULES = '', AIRUNS = [], TXT = null;
 const BASE = () => location.origin + location.pathname;
 const repLink = (lang, id) => BASE() + '#' + lang + '.' + id;
 const fdt = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString('en-GB', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}); };
@@ -380,6 +389,7 @@ const foot = `<footer class="foot"><span>AutoMatch Korea · automatchkorea.com</
 function parts() {
  const f = S.f, c = counts();
  let h = band() + `<div class="note">※ ${T('W(판금)는 X(교환)와 동일한 사고이력으로 간주함','W (sheet metal) is treated as accident history, the same as X (exchanged)')}</div>`;
+ if (PAGE === 'form' && MODE === 'edit' && ROLE === 'admin') h += aiBox();
  if (MODE === 'view') h += `<div class="key"><div><small>${T('차량','Vehicle')}</small><b>${esc(f.model||'—')} ${esc(f.year||'')}</b></div><div><small>${T('주행거리','Mileage')}</small><b>${has(f.km)?esc(fnum(f.km))+' km':'—'}</b></div><div><small>${T('사고','Accident')}</small>${f.acc?tag(f.acc):'<b>—</b>'}</div><div><small>${T('외판 교환 / 판금','Exchanged / sheet metal')}</small><b>X ${c.ex} · W ${c.wl}</b></div><div><small>${T('주요골격','Main frame')}</small>${c.frame.length?`<span class="tag r">${T('손상','Damaged')}</span>`:`<span class="tag g">${T('이상없음','No damage')}</span>`}</div></div>`;
  h += `<section class="sec"><h2>${T('차량 정보','Vehicle')}</h2><div class="grid">${INFO.map(x => `<div class="cell"><b>${L==='en'?x.en:x.ko}</b><div>${x.t==='keys'?smallNums(KEYS,T('개','')):fld(x)}</div></div>`).join('')}</div></section>
  <section class="sec">${carSec()}</section>`;
@@ -392,6 +402,170 @@ function parts() {
  h2 += `</section>`;
  return [h, h2];
 }
+/* ===== AI: fill the form from a photo of the paper sheet, and learn from corrections ===== */
+const NOFLAT = ['date', 'insp', 'rmkEn'];
+function flatS(s) {
+ const o = {};
+ for (const [k, v] of Object.entries((s && s.f) || {})) if (has(v) && !NOFLAT.includes(k)) o['f.' + k] = Array.isArray(v) ? [...v].sort().join('+') : String(v);
+ for (const [id, d] of Object.entries((s && s.p) || {})) { if (!d) continue; if (d.t) o[`p.${id}.t`] = String(d.t); if (has(d.h)) o[`p.${id}.h`] = [...d.h].sort().join('+'); if (has(d.n)) o[`p.${id}.n`] = [...d.n].sort().join('+'); }
+ if (s && s.std === 2) o.std = '2';
+ return o;
+}
+function keyName(k) {
+ const m = k.match(/^p\.(\w+)\.([thn])$/);
+ if (m) { const p = PN.find(x => x.id === m[1]); return (p ? p.ko + ' / ' + p.en : m[1]) + ' · ' + ({t:'도막 μm thickness', h:'수리이력 history', n:'수리필요 needs repair'})[m[2]]; }
+ const id = k.replace(/^f\./, ''), all = [...INFO.map(x => [x.id, x.ko, x.en]), ...KEYS, ...INT, ...EXT, ...TIRES, ...SUM.flatMap(r => (r.f || []).map((x, i) => [x.id, r.ko + (i ? ' 내용' : ''), r.en + (i ? ' details' : '')])), ['rmk', '비고', 'Remarks']];
+ const f = all.find(a => a[0] === id); return f ? f[1] + ' / ' + f[2] : k;
+}
+function aiDiff(a, b) {
+ const A = flatS(a), B = flatS(b), out = [];
+ for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) if ((A[k] || '') !== (B[k] || '')) out.push({k, name: keyName(k), ai: A[k] || '', fix: B[k] || ''});
+ return out;
+}
+function aiGuide() {
+ const kk = a => a.map(o => `${o}=${O[o][0]}`).join(', '), L2 = [];
+ L2.push('f = form fields. Use these ids exactly:');
+ INFO.forEach(x => { if (x.t === 'keys') KEYS.forEach(k => L2.push(`- ${k[0]}: ${k[1]} (차키수량) count, digits`)); else L2.push(`- ${x.id}: ${x.ko}` + (x.o ? ` — ONE of: ${kk(x.o)}` : x.t === 'n' ? ' — digits only' : x.t === 'date' ? ' — YYYY-MM-DD' : '')); });
+ L2.push('내부상태 (interior checklist) — value is an ARRAY of the ticked ids; leave the row out if nothing is ticked:');
+ INT.forEach(it => L2.push(`- ${it[0]}: ${it[1]} — ${kk(it[3])}`));
+ L2.push('외부상태 (exterior checklist) — ARRAY of ticked ids, except rows marked ONE:');
+ EXT.forEach(it => L2.push(`- ${it[0]}: ${it[1]} — ${it[4] ? 'ONE of: ' : ''}${kk(it[3])}`));
+ L2.push('평가 요약 (evaluation summary):');
+ SUM.forEach(r => (r.f || []).forEach(x => L2.push(`- ${x.id}: ${r.ko}${x.t === 'r' ? ' — ONE of: ' + kk(x.o) : x.t === 'n' ? ' — number' : ' — detail text: write the Korean as written, then English in brackets, e.g. "로커암커버 (rocker arm cover)"'}`)));
+ TIRES.forEach(t => L2.push(`- ${t[0]}: 타이어 잔존량 ${t[1]} % — digits (if only one number per axle is written, use it for both sides)`));
+ L2.push('- rmk: 비고 remarks, Korean exactly as written');
+ L2.push('- rmkEn: the same remarks translated into clear English for a buyer');
+ L2.push('\np = panels, keyed by these ids (drawings on the sheet, left to right: left side view, top view, main frame (inner structure), right side view):');
+ VIEWS.forEach(([v, ko, en]) => L2.push(`${ko} (${en}): ` + PN.filter(p => p.v === v).map(p => `${p.id}=${p.ko}${p.th ? '' : ' (no thickness box)'}`).join(', ')));
+ L2.push('Each panel: t = paint thickness number written in its box (μm, digits only); h = repair history codes ' + Object.entries(HC).map(([k, v]) => `${k}=${v[0]}`).join(', ') + '; n = needs-repair codes ' + Object.entries(NC).map(([k, v]) => `${k}=${v[0]}`).join(', ') + '.');
+ L2.push('Letters handwritten on or next to a panel are these codes. 수리필요 총 N판 is calculated automatically — do not return it.');
+ L2.push('std: ③ 도막수치 standard ticked on the sheet: 1 = 기본(85~135), 2 = 기본(165~235).');
+ return L2.join('\n');
+}
+function aiBox() {
+ const a = S.ai, u = a ? a.uns.length : 0, n = a ? Object.keys(flatS(a.out)).length : 0;
+ return `<section class="sec aibox noprint"><div class="aihead"><b>🤖 ${T('사진으로 자동 입력','Fill from photo')}</b>
+  <label class="btn main" aria-disabled="${AIBUSY}">📷 ${AIBUSY ? T('읽는 중… 20~60초','Reading… 20–60 sec') : a ? T('다른 사진으로 다시','Use another photo') : T('평가지 사진 올리기','Upload sheet photo')}<input type="file" id="aiFile" accept="image/*" multiple hidden ${AIBUSY ? 'disabled' : ''}></label></div>
+  ${a ? `<p>✓ ${T(`AI가 ${n}개 항목을 입력했습니다.`, `AI filled ${n} fields.`)} <span class="swy">${T('노란색','Yellow')}</span> = ${T(`확인 필요 (${u}개)`, `please check (${u})`)} · <span class="swb">${T('파란색','Blue')}</span> = ${T('AI 입력','filled by AI')}</p>
+   <p class="mute">${T('틀린 부분을 고치고 제출하세요. AI가 수정 내용을 학습합니다.','Fix anything wrong, then submit — the AI learns from your fixes.')}</p>
+   <textarea data-ainote placeholder="${T('AI에게 알려줄 점 (선택) — 예: 패널 옆 AP는 A + 도장필요 의미','Note for the AI (optional) — e.g. "AP next to a panel means A + needs paint"')}">${esc(a.note || '')}</textarea>`
+  : `<p class="mute">${T('종이 진단평가지 사진을 올리면 양식이 자동으로 채워집니다. 여러 장도 가능합니다.','Upload a photo of the paper sheet and the form fills itself. Several photos are fine.')}</p>`}
+  ${AIERR ? `<p class="err">${esc(AIERR)}</p>` : ''}</section>`;
+}
+function aiApply(res, run) {
+ const allow = {};
+ INFO.forEach(x => { if (x.t === 'keys') KEYS.forEach(k => allow[k[0]] = {t:'n'}); else allow[x.id] = {t:x.t, o:x.o}; });
+ INT.forEach(it => allow[it[0]] = {t:'m', o:it[3]}); EXT.forEach(it => allow[it[0]] = {t:it[4] ? 'r' : 'm', o:it[3]});
+ SUM.forEach(r => (r.f || []).forEach(x => allow[x.id] = {t:x.t, o:x.o})); TIRES.forEach(t => allow[t[0]] = {t:'n'});
+ allow.rmk = {t:'t'}; allow.rmkEn = {t:'t'};
+ const f = {date: S.f.date || today()};
+ for (const [k, v] of Object.entries(res.f || {})) {
+  const a = allow[k]; if (!a || v == null || v === '' || (Array.isArray(v) && !v.length)) continue;
+  if (a.t === 'r') { if (a.o.includes(v)) f[k] = v; }
+  else if (a.t === 'm') { const arr = [...new Set((Array.isArray(v) ? v : [v]).filter(o => a.o.includes(o)))]; if (arr.length) f[k] = arr; }
+  else if (a.t === 'n') { const n = String(v).replace(/\D/g, ''); if (n) f[k] = n; }
+  else if (a.t === 'date') { if (/^\d{4}-\d\d-\d\d$/.test(v)) f[k] = v; }
+  else f[k] = String(v).trim();
+ }
+ const p = {};
+ for (const [id, d] of Object.entries(res.p || {})) {
+  const pn0 = PN.find(x => x.id === id); if (!pn0 || !d) continue; const o = {};
+  const t = String(d.t || '').replace(/\D/g, ''); if (t && pn0.th) o.t = t;
+  const up = x => (Array.isArray(x) ? x : x ? [x] : []).map(c => String(c).trim().toUpperCase());
+  const h = [...new Set(up(d.h).filter(c => HC[c]))], n = [...new Set(up(d.n).filter(c => NC[c]))];
+  if (h.length) o.h = h; if (n.length) o.n = n; if (Object.keys(o).length) p[id] = o;
+ }
+ S = {f, p, std: res.std === 2 ? 2 : 1};
+ S.ai = {run: run || null, out: JSON.parse(JSON.stringify({f, p, std: S.std})), uns: (res.unsure || []).map(String), note: ''};
+}
+const shrink = file => new Promise((ok, no) => {
+ const u = URL.createObjectURL(file), im = new Image();
+ im.onload = () => { const M = 2200, s = Math.min(1, M / Math.max(im.width, im.height)), c = document.createElement('canvas');
+  c.width = Math.round(im.width * s); c.height = Math.round(im.height * s); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
+  ok({media_type: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.85).split(',')[1]}); };
+ im.onerror = () => { URL.revokeObjectURL(u); no(new Error(T('사진을 열 수 없습니다. JPG/PNG로 다시 올려주세요.', 'Could not open the photo — try a JPG or PNG.'))); };
+ im.src = u;
+});
+async function aiRun(files) {
+ if (!files.length || AIBUSY) return;
+ AIBUSY = true; AIERR = ''; keep();
+ try {
+  const images = await Promise.all(files.slice(0, 4).map(shrink));
+  const {data, error} = await sb.functions.invoke('inspect-ai', {body: {images, guide: aiGuide()}});
+  if (error) { let m = error.message; try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch (e) {} throw new Error(m); }
+  if (!data || !data.result) throw new Error((data && data.error) || 'No result');
+  aiApply(data.result, data.run_id); SEL = null; save(); scrollTo(0, 0);
+  toast(T('자동 입력 완료 — 노란색을 확인하세요', 'Filled — check the yellow fields'));
+ } catch (e) { AIERR = T('AI 오류: ', 'AI error: ') + (e.message || e); }
+ AIBUSY = false; keep();
+}
+function aiMark() {
+ if (!(PAGE === 'form' && MODE === 'edit' && S.ai)) return;
+ const U = new Set(S.ai.uns), mark = (k, cl) => {
+  const m = k.match(/^f\.(\w+)/), q = k.match(/^p\.(\w+)/);
+  if (m) { document.querySelectorAll(`[data-i="${m[1]}"]`).forEach(e => e.classList.add(cl));
+   const c = document.querySelector(`[data-f="${m[1]}"]`); if (c && cl === 'aiu') { const box = c.closest('td,.cell'); if (box) box.classList.add(cl); } }
+  if (q && cl === 'aiu') document.querySelectorAll(`path[data-sel="${q[1]}"]`).forEach(e => e.classList.add(cl));
+ };
+ Object.keys(flatS(S.ai.out)).forEach(k => { if (!U.has(k)) mark(k, 'aif'); });
+ U.forEach(k => mark(k, 'aiu'));
+}
+const aiTouched = pre => { if (S.ai && S.ai.uns.length) S.ai.uns = S.ai.uns.filter(k => !(k === pre || k.startsWith(pre + '.'))); };
+async function loadAi() {
+ PAGE = 'ai'; BUSY = true; render();
+ const [r, runs] = await Promise.all([sb.from('ai_rules').select('rules').eq('id', 1).maybeSingle(),
+  sb.from('ai_runs').select('id,created_at,diff,note').not('diff', 'is', null).order('created_at', {ascending: false}).limit(40)]);
+ BUSY = false; if (r.error || runs.error) toast((r.error || runs.error).message + T(' — ai_setup.sql 실행 필요', ' — run ai_setup.sql'));
+ AIRULES = r.data ? r.data.rules : ''; AIRUNS = runs.data || []; render();
+}
+function aiPage() {
+ const rows = AIRUNS.flatMap(r => [...(r.diff || []).map((d, i) => ({r, d, i})), ...(r.note ? [{r, note: r.note}] : [])]);
+ const fixes = AIRUNS.reduce((s, r) => s + (r.diff || []).length, 0);
+ return band() + `<section class="sec"><h2>🧠 ${T('AI 학습','AI learning')} <small>${T(`최근 ${AIRUNS.length}건 · 수정 ${fixes}개`, `last ${AIRUNS.length} sheets · ${fixes} fixes`)}</small></h2>
+  <p class="mute">${T('AI는 사진을 읽을 때마다 아래 규칙과 최근 수정 내역을 따릅니다.','Every time the AI reads a photo, it follows these rules and your recent corrections.')}</p>
+  <h2>${T('규칙','Rules')} <small>${T('한 줄에 하나씩 — 항상 적용','one per line — always applied')}</small></h2>
+  <textarea id="aiRules" rows="7" placeholder="${T('예: 패널 옆 AP = A(긁힘) + 도장 필요. P(도장)로 표시하지 말 것','e.g. AP next to a panel = A (scratch) + needs paint. Do not mark it P.')}">${esc(AIRULES)}</textarea>
+  <div class="sbtns" style="margin:8px 0 18px"><button type="button" class="btn dark" data-act="saverules" ${BUSY ? 'disabled' : ''}>${T('규칙 저장','Save rules')}</button></div>
+  <h2>${T('수정 내역','Corrections the AI learned')}</h2>
+  ${rows.length ? `<table class="ptab aifix"><thead><tr><th>${T('날짜','Date')}</th><th>${T('항목','Field')}</th><th>${T('AI','AI read')}</th><th>${T('정답','Correct')}</th><th></th></tr></thead><tbody>${rows.map(x => x.note
+   ? `<tr><td>${esc(fdt(x.r.created_at))}</td><td colspan="3">📝 ${esc(x.note)}</td><td><button type="button" class="del" data-forget="${x.r.id}:note" aria-label="${T('잊기','Forget')}">✕</button></td></tr>`
+   : `<tr><td>${esc(fdt(x.r.created_at))}</td><td>${esc(x.d.name || x.d.k)}</td><td class="old">${esc(x.d.ai || '—')}</td><td class="new">${esc(x.d.fix || '—')}</td><td><button type="button" class="del" data-forget="${x.r.id}:${x.i}" aria-label="${T('잊기','Forget')}">✕</button></td></tr>`).join('')}</tbody></table>
+   <p class="mute">${T('✕ = 잘못된 수정은 AI가 잊게 하기','✕ = make the AI forget a wrong correction')}</p>`
+  : `<p class="mute">${BUSY ? '…' : T('아직 수정 내역이 없습니다. AI가 채운 양식을 고쳐서 제출하면 여기에 쌓입니다.','No corrections yet. They appear here when you fix an AI-filled form and submit it.')}</p>`}</section>` + foot;
+}
+async function aiForget(v) {
+ const [id, w] = v.split(':'), r = AIRUNS.find(x => x.id === id); if (!r) return;
+ const upd = w === 'note' ? {note: null} : {diff: (r.diff || []).filter((_, i) => i !== +w)};
+ const {error} = await sb.from('ai_runs').update(upd).eq('id', id);
+ if (error) { toast(error.message); return; } Object.assign(r, upd); toast(T('잊었습니다','Forgotten')); keep();
+}
+/* ===== Send as text (English WhatsApp message) ===== */
+function buyerText() {
+ const keepL = L; L = 'en';
+ try {
+  const f = S.f, c = counts(), out = [], en = o => O[o] ? O[o][1] : o;
+  out.push(`🚗 *${[f.model, f.year].filter(Boolean).join(' ') || 'Vehicle'}*`);
+  const l2 = [f.plate, has(f.km) ? fnum(f.km) + ' km' : ''].filter(Boolean).join(' · '); if (l2) out.push(l2);
+  const spec = [f.fuel, f.drv, f.tm].filter(Boolean).map(en), keys = KEYS.filter(k => +f[k[0]] > 0).map(k => `${f[k[0]]} ${k[2].toLowerCase()} key${+f[k[0]] > 1 ? 's' : ''}`);
+  if (spec.length || keys.length) out.push([...spec, ...keys].join(' · '));
+  out.push('');
+  if (f.acc) out.push(`${f.acc === 'noacc' ? '✅' : '🔧'} Accident history: ${en(f.acc)}`);
+  out.push(c.frame.length ? `⚠️ Main frame: damaged (${c.frame.map(p => p.en).join(', ')})` : '✅ Main frame: no damage');
+  const byH = k => PN.filter(p => !p.fr && P(p.id).h.includes(k)).map(p => p.en);
+  [['X', '🔴 Exchanged'], ['W', '🔧 Sheet metal / weld'], ['P', '🎨 Repainted'], ['M', '🔩 Removed & refitted']].forEach(([k, lab]) => { const a = byH(k); if (a.length) out.push(`${lab}: ${a.join(', ')}`); });
+  if (c.need.length) out.push(`🛠 Needs repair (${c.need.length}): ${c.need.map(p => `${p.en} (${P(p.id).n.map(k => NC[k][1].toLowerCase()).join(' / ')})`).join(', ')}`);
+  const tr = TIRES.filter(t => has(f[t[0]]));
+  if (tr.length) { const v = [...new Set(tr.map(t => f[t[0]]))]; out.push(`🛞 Tires: ${v.length === 1 && tr.length === 4 ? v[0] + '% all round' : tr.map(t => `${t[2]} ${f[t[0]]}%`).join(' · ')}`); }
+  const iss = [];
+  SUM.forEach(r => { if (!r.f || r.f[0].id === 'acc') return; const x = r.f[0], v = f[x.id], d = r.f[1] && f[r.f[1].id];
+   if (x.t === 'r' && v && v !== 'good') iss.push(`${r.en}: ${en(v)}${d ? ' — ' + d : ''}`); else if (x.t === 'n' && +v > 0) iss.push(`${r.en}: ${v}`); });
+  [...INT, ...EXT].forEach(it => { const v = f[it[0]]; if (has(v)) iss.push(`${it[2]}: ${(Array.isArray(v) ? v : [v]).map(en).join(', ').toLowerCase()}`); });
+  if (iss.length) { out.push('', '⚠️ Notes:'); iss.forEach(s => out.push('• ' + s)); }
+  if (f.rmkEn) out.push('', '📝 ' + f.rmkEn);
+  out.push('', '📄 Full report: ' + repLink('en', RID), 'AutoMatch Korea · automatchkorea.com');
+  return out.join('\n');
+ } finally { L = keepL; }
+}
 function sheet() {
  const [a, b] = parts();
  return a + b + (PAGE === 'report' && MODE === 'view' && ROLE === 'admin' ? adminTools() : '') + foot;
@@ -401,12 +575,15 @@ function adminTools() {
   <p class="orig"><b>${T('점검자 비고','Inspector remarks')}:</b> ${S.f.rmk ? esc(S.f.rmk) : '—'}</p>
   <textarea id="rmkEnBox" placeholder="${T('영문 비고 입력','Type the English remarks')}">${esc(S.f.rmkEn||'')}</textarea>
   <div class="sbtns" style="margin:8px 0 16px"><button type="button" class="btn dark" data-act="savermk">${T('영문 비고 저장','Save English remarks')}</button></div>
-  <h2>${T('바이어에게 PDF 보내기','Send PDF to buyer')} <small>${T('영문 PDF · 보낸 기록이 저장됩니다','English PDF · every send is recorded')}</small></h2>
+  <h2>${T('바이어에게 보내기','Send to buyer')} <small>${T('PDF 또는 텍스트 · 영문 · 보낸 기록이 저장됩니다','PDF or text · English · every send is recorded')}</small></h2>
   <div class="sendf"><input id="mg" placeholder="${T('담당 매니저 (예: Noor)','Manager (e.g. Noor)')}" autocomplete="off" value="${esc(MG())}"><input id="bn" placeholder="${T('바이어 이름 (예: Ivan, Bulgaria)','Buyer name (e.g. Ivan, Bulgaria)')}" autocomplete="off" value="${esc(BN)}">
   ${PDFB ? `<button type="button" class="btn wa" data-act="sharepdf">${T('② WhatsApp으로 PDF 보내기','② Send PDF on WhatsApp')}</button>` : `<button type="button" class="btn main" data-act="makepdf" ${BUSY?'disabled':''}>${BUSY?T('PDF 만드는 중…','Making PDF…'):T('① 영문 PDF 만들기','① Make English PDF')}</button>`}</div>
   <details class="mute"><summary>${T('링크로 보내기','Send as link instead')}</summary><div class="lk"><input id="lkEn" readonly value="${esc(repLink('en', RID))}"><button type="button" class="btn dark" data-copy="lkEn">${T('복사','Copy')}</button></div></details>
+  <h2 style="margin-top:14px">${T('텍스트로 보내기','Send as text')} <small>${T('영문 WhatsApp 메시지 · 수정 가능 · 보낸 기록 저장','English WhatsApp message · editable · every send is recorded')}</small></h2>
+  <textarea id="txtMsg" rows="14">${esc(TXT == null ? buyerText() : TXT)}</textarea>
+  <div class="sbtns" style="margin:8px 0 4px"><button type="button" class="btn dark" data-act="copytxt">${T('복사','Copy text')}</button><button type="button" class="btn wa" data-act="watxt">${T('WhatsApp으로 텍스트 보내기','Send text on WhatsApp')}</button>${TXT != null ? `<button type="button" class="btn ghost2" data-act="resettxt">${T('원래대로','Reset text')}</button>` : ''}</div>
   <h2 style="margin-top:12px">${T('보낸 기록','Send history')} <small>${SENDS.length}</small></h2>
-  ${SENDS.length ? `<table class="ptab"><tbody>${SENDS.map(s => `<tr><td>${esc(fdt(s.sent_at))}</td><td><b>${esc(s.buyer_name||'—')}</b></td><td>${s.manager?T('담당','by')+' '+esc(s.manager):''}</td></tr>`).join('')}</tbody></table>` : `<p class="mute">${T('아직 보낸 기록이 없습니다','Not sent to any buyer yet')}</p>`}
+  ${SENDS.length ? `<table class="ptab"><tbody>${SENDS.map(s => `<tr><td>${esc(fdt(s.sent_at))}</td><td><b>${esc(s.buyer_name||'—')}</b></td><td><span class="chn">${s.channel === 'text' ? T('텍스트','Text') : 'PDF'}</span></td><td>${s.manager?T('담당','by')+' '+esc(s.manager):''}</td></tr>`).join('')}</tbody></table>` : `<p class="mute">${T('아직 보낸 기록이 없습니다','Not sent to any buyer yet')}</p>`}
   ${META ? `<p class="mute">${T('제출','Submitted')}: ${esc(fdt(META.created_at))}</p>` : ''}
   <button type="button" class="btn delbtn" data-del="${RID}">🗑 ${T('보고서 삭제','Delete report')}</button></section>`;
 }
@@ -439,7 +616,8 @@ function modal() {
 function bar() {
  const lang = `<span class="seg">${['ko','en'].map(l=>`<button type="button" data-lang="${l}" aria-pressed="${L===l}">${l==='ko'?'한':'EN'}</button>`).join('')}</span>`;
  if (PAGE === 'login' || PAGE === 'loading') return lang;
- if (PAGE === 'list') return `${lang}<button type="button" class="btn main" data-act="fresh">${T('+ 새 점검','+ New inspection')}</button>`;
+ if (PAGE === 'ai') return `${lang}<button type="button" class="btn ghost" data-act="list">${T('목록','List')}</button>`;
+ if (PAGE === 'list') return `${lang}<button type="button" class="btn ghost" data-act="ai">🧠 AI</button><button type="button" class="btn main" data-act="fresh">${T('+ 새 점검','+ New inspection')}</button>`;
  if (PAGE === 'done') return lang;
  if (PAGE === 'form') return `${lang}${ROLE==='admin'?`<button type="button" class="btn ghost" data-act="list">${T('목록','List')}</button>`:''}<button type="button" class="btn ghost" data-act="new">${armed?T('한 번 더 누르면 초기화','Tap again to clear'):T('초기화','Clear')}</button><button type="button" class="btn main" data-act="ask">${T('제출 →','Submit →')}</button>`;
  if (MODE === 'edit') return `${lang}<button type="button" class="btn ghost" data-act="cancel">${T('취소','Cancel')}</button><button type="button" class="btn main" data-act="saveedit" ${BUSY?'disabled':''}>${T('저장','Save')}</button>`;
@@ -451,8 +629,9 @@ function render() {
  document.documentElement.lang = L;
  const app = $('#app');
  app.className = 'sheet ' + (PAGE === 'report' || PAGE === 'form' ? MODE : PAGE);
- app.innerHTML = PAGE === 'loading' ? `<div class="sec">…</div>` : PAGE === 'login' ? loginPage() : PAGE === 'list' ? listPage() : PAGE === 'done' ? donePage() : PAGE === 'missing' ? band() + `<section class="sec"><p class="err">${T('보고서를 찾을 수 없습니다','Report not found')}</p></section>` + foot : sheet() + modal();
+ app.innerHTML = PAGE === 'loading' ? `<div class="sec">…</div>` : PAGE === 'login' ? loginPage() : PAGE === 'list' ? listPage() : PAGE === 'ai' ? aiPage() : PAGE === 'done' ? donePage() : PAGE === 'missing' ? band() + `<section class="sec"><p class="err">${T('보고서를 찾을 수 없습니다','Report not found')}</p></section>` + foot : sheet() + modal();
  $('#bar').innerHTML = bar();
+ aiMark();
  if (DELCF) app.insertAdjacentHTML('beforeend', `<div class="modal"><div><p><b>${T('이 보고서를 삭제할까요?','Delete this report?')}</b></p><p>${T('삭제하면 되돌릴 수 없습니다. 보낸 기록도 함께 삭제됩니다.','This cannot be undone. Its send history is deleted too.')}</p>
   <div class="sbtns"><button type="button" class="btn dark" data-act="nodel">${T('취소','Cancel')}</button><button type="button" class="btn delbtn" data-act="dodel" ${BUSY?'disabled':''}>${BUSY?'…':T('삭제','Delete')}</button></div></div></div>`);
 }
@@ -482,9 +661,9 @@ async function loadList() {
 async function loadReport(id) {
  const {data, error} = await sb.rpc('get_report', {rid: id});
  if (error || !data) { PAGE = 'missing'; render(); return; }
- S = Object.assign(empty(), data.data); META = {created_at: data.created_at}; RID = id; SENDS = []; PDFB = null; BN = '';
+ S = Object.assign(empty(), data.data); META = {created_at: data.created_at}; RID = id; SENDS = []; PDFB = null; BN = ''; TXT = null;
  PAGE = 'report'; MODE = 'view'; BUYER = ROLE !== 'admin'; render();
- if (ROLE === 'admin') { const r = await sb.from('sends').select('buyer_name,buyer_phone,manager,sent_at').eq('report_id', id).order('sent_at', {ascending:false}); SENDS = r.data || []; render(); }
+ if (ROLE === 'admin') { const r = await sb.from('sends').select('*').eq('report_id', id).order('sent_at', {ascending:false}); SENDS = r.data || []; render(); }
 }
 async function route() {
  const m = location.hash.match(/^#(ko|en)\.([0-9a-f-]{36})$/);
@@ -551,10 +730,11 @@ async function makePdf() {
  } finally { wrap.remove(); }
 }
 function savePdfBlob(b) { const u = URL.createObjectURL(b), a = document.createElement('a'); a.href = u; a.download = pdfName(); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
-async function logSend(name, manager) {
- const {error} = await sb.from('sends').insert({report_id:RID, buyer_name:name, buyer_phone:null, manager});
+async function logSend(name, manager, channel) {
+ let {error} = await sb.from('sends').insert({report_id:RID, buyer_name:name, buyer_phone:null, manager, channel: channel || 'pdf'});
+ if (error && /channel/.test(error.message)) ({error} = await sb.from('sends').insert({report_id:RID, buyer_name:name, buyer_phone:null, manager}));
  if (error) { toast(error.message); return; }
- SENDS.unshift({buyer_name:name, manager, sent_at:new Date().toISOString()}); toast(T('보낸 기록 저장됨','Send recorded'));
+ SENDS.unshift({buyer_name:name, manager, channel: channel || 'pdf', sent_at:new Date().toISOString()}); toast(T('보낸 기록 저장됨','Send recorded'));
 }
 const carInfo = () => [[S.f.model, S.f.year].filter(Boolean).join(' '), S.f.plate, has(S.f.km) ? fnum(S.f.km) + 'km' : '', fdate(S.f.date)].filter(Boolean).join(' · ');
 async function act(a) {
@@ -562,7 +742,7 @@ async function act(a) {
  else if (a === 'logout') { await sb.auth.signOut(); ROLE = null; go(''); }
  else if (a === 'tologin') { AFTER = location.hash; PAGE = 'login'; render(); }
  else if (a === 'list') { SEL = null; go(''); }
- else if (a === 'fresh') { S = empty(); SEL = null; RID = null; PAGE = 'form'; MODE = 'edit'; try { localStorage.removeItem('am_insp'); } catch (e) {} if (location.hash) history.replaceState(null, '', BASE()); render(); scrollTo(0,0); }
+ else if (a === 'fresh') { S = empty(); SEL = null; RID = null; AIERR = ''; PAGE = 'form'; MODE = 'edit'; try { localStorage.removeItem('am_insp'); } catch (e) {} if (location.hash) history.replaceState(null, '', BASE()); render(); scrollTo(0,0); }
  else if (a === 'new') { if (!armed) { armed = true; $('#bar').innerHTML = bar(); setTimeout(() => { armed = false; if (PAGE==='form') $('#bar').innerHTML = bar(); }, 4000); return; } armed = false; act('fresh'); }
  else if (a === 'ask') { if (!S.f.plate && !S.f.model) { toast(T('차량번호 또는 차량명을 입력하세요','Enter the plate or model first')); scrollTo(0,0); return; } ERR = ''; CONFIRM = true; render(); }
  else if (a === 'nocf') { CONFIRM = false; render(); }
@@ -570,6 +750,7 @@ async function act(a) {
   BUSY = true; ERR = ''; render(); const id = crypto.randomUUID(), d = prune(S);
   const {error} = await sb.from('reports').insert({id, data:d, plate:S.f.plate||null, model:S.f.model||null});
   BUSY = false; if (error) { ERR = error.message; render(); return; }
+  if (S.ai && S.ai.run) { const diff = aiDiff(S.ai.out, d); await sb.from('ai_runs').update({report_id:id, final:d, diff, note:(S.ai.note||'').trim()||null}).eq('id', S.ai.run); }
   CONFIRM = false; RID = id; try { localStorage.removeItem('am_insp'); } catch (e) {}
   if (ROLE === 'admin') { go('#ko.' + id); return; }
   PAGE = 'done'; SEL = null; render(); scrollTo(0,0);
@@ -577,6 +758,23 @@ async function act(a) {
  else if (a === 'kakao') { const url = $('#lkKo') && $('#lkKo').value; if (!url) return;
   const info = carInfo(); const msg = `🚗 [AutoMatch 진단평가지]\n${info}\n${url}`;
   if (navigator.share) navigator.share({text:msg}).catch(() => {}); else { $('#lkKo').value = msg; copy('lkKo', T('복사됨 — 카카오톡에 붙여넣기','Copied — paste it in KakaoTalk')); $('#lkKo').value = url; } }
+ else if (a === 'ai') { loadAi(); }
+ else if (a === 'saverules') {
+  const v = $('#aiRules').value; BUSY = true; keep();
+  const {error} = await sb.from('ai_rules').upsert({id:1, rules:v, updated_at:new Date().toISOString()});
+  BUSY = false; if (!error) AIRULES = v; toast(error ? error.message : T('저장됨','Saved')); keep();
+ }
+ else if (a === 'copytxt' || a === 'watxt') {
+  const name = $('#bn').value.trim(); if (!name) { toast(T('바이어 이름을 입력하세요','Enter the buyer name')); $('#bn').focus(); return; }
+  const mg = $('#mg').value.trim(); if (!mg) { toast(T('담당 매니저 이름을 입력하세요','Enter the manager name')); $('#mg').focus(); return; }
+  try { localStorage.setItem('am_mgr', mg); } catch (e) {}
+  const msg = $('#txtMsg').value;
+  if (a === 'watxt') window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+  else { try { await navigator.clipboard.writeText(msg); } catch (e) { $('#txtMsg').select(); } }
+  BN = name; await logSend(name, mg, 'text'); BN = ''; keep();
+  if (a === 'copytxt') toast(T('복사됨 — WhatsApp에 붙여넣기','Copied — paste it in WhatsApp'));
+ }
+ else if (a === 'resettxt') { TXT = null; keep(); }
  else if (a === 'edit') { MODE = 'edit'; render(); }
  else if (a === 'cancel') { loadReport(RID); }
  else if (a === 'saveedit') {
@@ -646,6 +844,7 @@ let qt; document.addEventListener('input', e => { if (e.target.id === 'q') { Q =
 document.addEventListener('click', e => {
  const dl = e.target.closest('[data-del]'); if (dl) { if (ROLE === 'admin') { DELCF = dl.dataset.del; keep(); } return; }
  const tr = e.target.closest('[data-open]'); if (tr) { go('#ko.' + tr.dataset.open); return; }
+ const fg = e.target.closest('[data-forget]'); if (fg) { aiForget(fg.dataset.forget); return; }
  const b = e.target.closest('[data-f],[data-sel],[data-pc],[data-std],[data-act],[data-lang],[data-copy],[data-step]');
  if (!b) return; const d = b.dataset;
  if (d.lang) { L = d.lang; render(); return; }
@@ -654,19 +853,22 @@ document.addEventListener('click', e => {
  if (MODE !== 'edit' || !(PAGE === 'form' || PAGE === 'report')) return;
  if (d.step) { const n = ORDER.length, i = ORDER.indexOf(SEL); SEL = ORDER[SEL ? (i + (+d.step) + n) % n : 0]; keep(); focusEd(); return; }
  if (d.sel) { SEL = d.sel; keep(); focusEd(); return; }
- if (d.f) { const id = d.f, v = d.v; if (d.m) { const a = S.f[id] || []; S.f[id] = a.includes(v) ? a.filter(x => x !== v) : [...a, v]; } else S.f[id] = S.f[id] === v ? '' : v; }
- else if (d.pc) { const p = P(d.pc); p[d.k] = p[d.k].includes(d.v) ? p[d.k].filter(x => x !== d.v) : [...p[d.k], d.v]; }
+ if (d.f) { aiTouched('f.' + d.f); const id = d.f, v = d.v; if (d.m) { const a = S.f[id] || []; S.f[id] = a.includes(v) ? a.filter(x => x !== v) : [...a, v]; } else S.f[id] = S.f[id] === v ? '' : v; }
+ else if (d.pc) { aiTouched('p.' + d.pc); const p = P(d.pc); p[d.k] = p[d.k].includes(d.v) ? p[d.k].filter(x => x !== d.v) : [...p[d.k], d.v]; }
  else if (d.std) S.std = +d.std;
  save(); keep();
 });
 function keep() { const y = scrollY; render(); scrollTo(0, y); }
 function focusEd() { const e = $('#ped'); if (!e) return; const r = e.getBoundingClientRect(); if (r.bottom > innerHeight - 70) scrollBy(0, r.bottom - innerHeight + 80); const i = e.querySelector('[data-pt]'); if (i) { i.focus({preventScroll:true}); i.select(); } }
-document.addEventListener('change', e => { const t = e.target; if (t.dataset.jump !== undefined && MODE === 'edit') { SEL = t.value; keep(); focusEd(); } });
+document.addEventListener('change', e => { const t = e.target; if (t.id === 'aiFile') { aiRun([...t.files]); t.value = ''; return; } if (t.dataset.jump !== undefined && MODE === 'edit') { SEL = t.value; keep(); focusEd(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.pt) { e.preventDefault(); const n = ORDER.length; SEL = ORDER[(ORDER.indexOf(SEL) + 1) % n]; keep(); focusEd(); } });
 document.addEventListener('input', e => {
- const t = e.target; if (MODE !== 'edit' || !(PAGE === 'form' || PAGE === 'report')) return;
- if (t.dataset.i) { S.f[t.dataset.i] = t.value; save(); }
- else if (t.dataset.pt && SEL) { P(SEL).t = t.value.replace(/\D/g,''); save(); $('#views').innerHTML = views(); const c = $('#pcls'); if (c) c.innerHTML = clsTag(P(SEL).t); }
+ const t = e.target;
+ if (t.id === 'txtMsg') { TXT = t.value; return; }
+ if (MODE !== 'edit' || !(PAGE === 'form' || PAGE === 'report')) return;
+ if (t.dataset.ainote !== undefined && S.ai) { S.ai.note = t.value; save(); return; }
+ if (t.dataset.i) { S.f[t.dataset.i] = t.value; if (S.ai) { aiTouched('f.' + t.dataset.i); t.classList.remove('aiu'); } save(); }
+ else if (t.dataset.pt && SEL) { aiTouched('p.' + SEL); P(SEL).t = t.value.replace(/\D/g,''); save(); $('#views').innerHTML = views(); aiMark(); const c = $('#pcls'); if (c) c.innerHTML = clsTag(P(SEL).t); }
 });
 addEventListener('hashchange', () => { SEL = null; route(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
