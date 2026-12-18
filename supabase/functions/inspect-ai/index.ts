@@ -43,7 +43,11 @@ Deno.serve(async (req) => {
   const key = Deno.env.get("ANTHROPIC_API_KEY");
   if (!key) return json({ error: "ANTHROPIC_API_KEY is not set in Supabase → Edge Functions → Secrets" }, 500);
 
-  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+  // public key: new-style publishable key if present, else the legacy anon key
+  let pub = "";
+  try { pub = Object.values(JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") || "{}"))[0] as string || ""; } catch { /* ignore */ }
+  pub = pub || Deno.env.get("SUPABASE_ANON_KEY") || "";
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, pub, {
     global: { headers: { Authorization: req.headers.get("Authorization") || "" } },
   });
   const { data: u } = await sb.auth.getUser();
