@@ -362,7 +362,7 @@ function outer() {
  return `<span>${T('수리필요 총','Needs repair:')} <b>${c.need.length}</b>${T('판',' panel(s)')}</span>${codes.map(k=>`<span class="tag y">${k} ${tl(NC[k])}</span>`).join('')}<span class="u">· ${tl(HC.X)} <b>${c.ex}</b> · ${tl(HC.W)} <b>${c.wl}</b> ${MODE==='edit'?T('(도면에서 자동 계산)','(auto from diagram)'):''}</span>`;
 }
 /* ===== version: change on every release; old copies reload themselves ===== */
-const APP_VERSION = '2026.12.18-1';
+const APP_VERSION = '2026.12.23-1';
 (async () => { try { const r = await fetch(location.pathname + '?v=' + Date.now(), {cache:'no-store'}); const t = await r.text(); const m = t.match(/APP_VERSION = '([^']+)'/);
  if (m && m[1] !== APP_VERSION && sessionStorage.getItem('am_rl') !== m[1]) { sessionStorage.setItem('am_rl', m[1]); location.reload(); } } catch (e) {} })();
 /* ===== Supabase (database + logins) ===== */
@@ -439,6 +439,7 @@ function aiGuide() {
  VIEWS.forEach(([v, ko, en]) => L2.push(`${ko} (${en}): ` + PN.filter(p => p.v === v).map(p => `${p.id}=${p.ko}${p.th ? '' : ' (no thickness box)'}`).join(', ')));
  L2.push('Each panel: t = paint thickness number written in its box (μm, digits only); h = repair history codes ' + Object.entries(HC).map(([k, v]) => `${k}=${v[0]}`).join(', ') + '; n = needs-repair codes ' + Object.entries(NC).map(([k, v]) => `${k}=${v[0]}`).join(', ') + '.');
  L2.push('Letters handwritten on or next to a panel are these codes. 수리필요 총 N판 is calculated automatically — do not return it.');
+ L2.push('WHEELS: an A (or a mark) written on a wheel / tire circle in the drawings means a scratched wheel (휠 기스) — it is NOT a panel. Count every scratched wheel into f.wh (e.g. 2 wheels marked A → wh: 2), together with any number written at 휠 기스 총 _개. Never put wheel marks on fender, door or quarter panels.');
  L2.push('std: ③ 도막수치 standard ticked on the sheet: 1 = 기본(85~135), 2 = 기본(165~235).');
  return L2.join('\n');
 }
