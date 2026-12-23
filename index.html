@@ -362,7 +362,7 @@ function outer() {
  return `<span>${T('수리필요 총','Needs repair:')} <b>${c.need.length}</b>${T('판',' panel(s)')}</span>${codes.map(k=>`<span class="tag y">${k} ${tl(NC[k])}</span>`).join('')}<span class="u">· ${tl(HC.X)} <b>${c.ex}</b> · ${tl(HC.W)} <b>${c.wl}</b> ${MODE==='edit'?T('(도면에서 자동 계산)','(auto from diagram)'):''}</span>`;
 }
 /* ===== version: change on every release; old copies reload themselves ===== */
-const APP_VERSION = '2026.12.23-1';
+const APP_VERSION = '2026.12.23-2';
 (async () => { try { const r = await fetch(location.pathname + '?v=' + Date.now(), {cache:'no-store'}); const t = await r.text(); const m = t.match(/APP_VERSION = '([^']+)'/);
  if (m && m[1] !== APP_VERSION && sessionStorage.getItem('am_rl') !== m[1]) { sessionStorage.setItem('am_rl', m[1]); location.reload(); } } catch (e) {} })();
 /* ===== Supabase (database + logins) ===== */
@@ -544,26 +544,42 @@ async function aiForget(v) {
 function buyerText() {
  const keepL = L; L = 'en';
  try {
-  const f = S.f, c = counts(), out = [], en = o => O[o] ? O[o][1] : o;
-  out.push(`🚗 *${[f.model, f.year].filter(Boolean).join(' ') || 'Vehicle'}*`);
-  const l2 = [f.plate, has(f.km) ? fnum(f.km) + ' km' : ''].filter(Boolean).join(' · '); if (l2) out.push(l2);
-  const spec = [f.fuel, f.drv, f.tm].filter(Boolean).map(en), keys = KEYS.filter(k => +f[k[0]] > 0).map(k => `${f[k[0]]} ${k[2].toLowerCase()} key${+f[k[0]] > 1 ? 's' : ''}`);
-  if (spec.length || keys.length) out.push([...spec, ...keys].join(' · '));
+  const f = S.f, c = counts(), en = o => O[o] ? O[o][1] : o;
+  const enT = t => { if (!t) return ''; const m = String(t).match(/\(([^()]+)\)\s*$/); return m ? m[1].trim() : String(t).trim(); };
+  const pname = p => p.id === 'hood' ? 'Bonnet' : p.en;
+  const byH = k => PN.filter(p => !p.fr && P(p.id).h.includes(k)).map(pname);
+  const line = (n, one, many, none) => n.length ? `${n.length} ${n.length > 1 ? many : one} ( ${n.join(', ')} )` : none;
+  const issue = (id, label) => { const r = SUM.find(r => r.f && r.f[0].id === id); const v = f[id]; if (!v || v === 'good') return null;
+   const d = r && r.f[1] ? enT(f[r.f[1].id]) : ''; return `${label}${label ? ': ' : ''}${en(v)}${d ? ' (' + d + ')' : ''}`; };
+  const okOr = a => { a = a.filter(Boolean); return a.length ? a.join(', ') : 'Ok'; };
+  const out = [];
+  if (f.model) out.push(f.model);
+  if (f.year) out.push(String(f.year));
+  if (has(f.km)) out.push(fnum(f.km) + 'km');
+  if (f.plate) out.push(f.plate);
   out.push('');
-  if (f.acc) out.push(`${f.acc === 'noacc' ? '✅' : '🔧'} Accident history: ${en(f.acc)}`);
-  out.push(c.frame.length ? `⚠️ Main frame: damaged (${c.frame.map(p => p.en).join(', ')})` : '✅ Main frame: no damage');
-  const byH = k => PN.filter(p => !p.fr && P(p.id).h.includes(k)).map(p => p.en);
-  [['X', '🔴 Exchanged'], ['W', '🔧 Sheet metal / weld'], ['P', '🎨 Repainted'], ['M', '🔩 Removed & refitted']].forEach(([k, lab]) => { const a = byH(k); if (a.length) out.push(`${lab}: ${a.join(', ')}`); });
-  if (c.need.length) out.push(`🛠 Needs repair (${c.need.length}): ${c.need.map(p => `${p.en} (${P(p.id).n.map(k => NC[k][1].toLowerCase()).join(' / ')})`).join(', ')}`);
+  out.push('- Change : ' + line(byH('X'), 'Change', 'Changes', 'No Change'));
+  out.push('- Adjustment : ' + line(byH('W'), 'Adjustment', 'Adjustments', 'No Adjustment'));
+  out.push('- Paint : ' + line(byH('P'), 'Painting', 'Paintings', 'No Painting'));
+  out.push('- Engine : ' + okOr([issue('mf', 'Rough idle'), issue('ns', 'Noise'), issue('sa', 'Start'), issue('bb', 'Blow-by gas')]));
+  out.push('- Leak : ' + okOr([issue('lk', 'Oil/coolant'), issue('md', 'Steering gear')]));
+  const ext = c.need.map(p => `${pname(p)} (${P(p.id).n.map(k => NC[k][1].split(' /')[0].toLowerCase()).join('/')})`);
+  EXT.forEach(it => { const v = f[it[0]]; if (has(v)) ext.push(`${it[2]} (${(Array.isArray(v) ? v : [v]).map(en).join('/').toLowerCase()})`); });
+  out.push('- Exterior : ' + okOr(ext));
+  const dash = f.dash; out.push('- Scan : ' + (has(dash) ? (Array.isArray(dash) ? dash : [dash]).map(en).join(', ') : 'Ok'));
+  const nk = KEYS.reduce((t, k) => t + (+f[k[0]] || 0), 0); if (nk) out.push(`- Key : ${nk} Key${nk > 1 ? 's' : ''}`);
   const tr = TIRES.filter(t => has(f[t[0]]));
-  if (tr.length) { const v = [...new Set(tr.map(t => f[t[0]]))]; out.push(`🛞 Tires: ${v.length === 1 && tr.length === 4 ? v[0] + '% all round' : tr.map(t => `${t[2]} ${f[t[0]]}%`).join(' · ')}`); }
-  const iss = [];
-  SUM.forEach(r => { if (!r.f || r.f[0].id === 'acc') return; const x = r.f[0], v = f[x.id], d = r.f[1] && f[r.f[1].id];
-   if (x.t === 'r' && v && v !== 'good') iss.push(`${r.en}: ${en(v)}${d ? ' — ' + d : ''}`); else if (x.t === 'n' && +v > 0) iss.push(`${r.en}: ${v}`); });
-  [...INT, ...EXT].forEach(it => { const v = f[it[0]]; if (has(v)) iss.push(`${it[2]}: ${(Array.isArray(v) ? v : [v]).map(en).join(', ').toLowerCase()}`); });
-  if (iss.length) { out.push('', '⚠️ Notes:'); iss.forEach(s => out.push('• ' + s)); }
-  if (f.rmkEn) out.push('', '📝 ' + f.rmkEn);
-  out.push('', '📄 Full report: ' + repLink('en', RID), 'AutoMatch Korea · automatchkorea.com');
+  out.push('- Tires : ' + (!tr.length || tr.every(t => +f[t[0]] >= 50) ? 'Ok' : tr.map(t => `${t[2]} ${f[t[0]]}%`).join(', ')));
+  const notes = [];
+  if (c.frame.length) notes.push('Main frame damage: ' + c.frame.map(p => p.en).join(', '));
+  const m = byH('M'); if (m.length) notes.push('Removed & refitted: ' + m.join(', '));
+  [issue('ts', 'Transmission shift shock'), issue('st', 'Steering'), issue('rm', 'Interior')].forEach(x => x && notes.push(x));
+  INT.forEach(it => { if (it[0] === 'dash') return; const v = f[it[0]]; if (has(v)) notes.push(`${it[2]}: ${(Array.isArray(v) ? v : [v]).map(en).join(', ').toLowerCase()}`); });
+  if (+f.wh > 0) notes.push(`Wheel scratches: ${f.wh} wheel${+f.wh > 1 ? 's' : ''}`);
+  if (f.rmkEn) String(f.rmkEn).split(/\n+/).map(x => x.trim()).filter(Boolean).forEach(x => notes.push(x));
+  out.push('- Notes :' + (notes.length ? '' : ' None'));
+  notes.forEach((x, i) => out.push(`\t${i + 1}.${x}`));
+  out.push('', 'Full report: ' + repLink('en', RID));
   return out.join('\n');
  } finally { L = keepL; }
 }
